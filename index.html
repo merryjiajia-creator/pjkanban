@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>产品破价数据看板</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        /* 头部与容器对齐 */
+        .dashboard-container { display: flex; flex-direction: column; min-height: 100vh; }
+        .dashboard-header { background: #ffffff; border-bottom: 1px solid #e1e8ed; box-shadow: 0 2px 8px rgba(0,0,0,0.06); position: sticky; top: 0; z-index: 100; }
+        .header-content { max-width: 1400px; margin: 0 auto; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+        .dashboard-header .dashboard-title { display: flex; align-items: center; gap: 12px; color: #2c3e50 !important; font-size: 20px; font-weight: 700; }
+        .title-icon { width: 28px; height: 28px; color: #3b82f6; }
+        .header-actions { display: flex; gap: 10px; }
+        
+        /* 按钮体系（与现有button统一） */
+        .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; border: none; transition: all 0.3s ease; }
+        .btn-primary { background: linear-gradient(135deg, #3498db, #2980b9); color: #fff; }
+        .btn-secondary { background: #64748b; color: #fff; }
+        .btn-outline { background: transparent; color: #34495e; border: 2px solid #e1e8ed; }
+        .btn-sm { padding: 6px 10px; font-size: 12px; }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        
+        /* 主体区域与卡片 */
+        .dashboard-main { max-width: 1400px; margin: 0 auto; padding: 24px; width: 100%; }
+        .time-filter-section, .product-summary-section, .table-section { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); margin-bottom: 24px; }
+        .time-filter-container { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+        .filter-group { display: flex; align-items: center; gap: 8px; }
+        .date-input { padding: 10px 12px; border: 2px solid #e1e8ed; border-radius: 8px; font-size: 14px; }
+        .date-input:focus { outline: none; border-color: #3498db; box-shadow: 0 0 0 3px rgba(52,152,219,0.1); }
+        .filter-btn { background: linear-gradient(135deg, #3498db, #2980b9); color: #fff; border: none; border-radius: 8px; padding: 10px 14px; }
+        .today-btn { background: linear-gradient(135deg, #27ae60, #229954); color: #fff; border: none; border-radius: 8px; padding: 10px 14px; }
+        
+        /* 汇总表格 */
+        .summary-header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #e1e8ed; margin-bottom: 10px; }
+        .summary-header h2 { margin: 0; color: #2c3e50; font-size: 18px; font-weight: 700; }
+        .summary-date { color: #64748b; font-size: 14px; background: #f8f9fa; padding: 4px 8px; border-radius: 14px; }
+        .summary-table-container { overflow-x: auto; }
+        .summary-table { width: 100%; border-collapse: collapse; }
+        .summary-table th, .summary-table td { padding: 12px; border-bottom: 1px solid #e1e8ed; text-align: left; }
+        .summary-table th { background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; }
+        
+        /* 统计卡片细节 */
+        .stat-value { font-size: 2rem; font-weight: 700; color: #2c3e50; }
+        .stat-label { font-size: 0.9rem; color: #000; }
+        .stat-change { font-size: 0.8rem; }
+        .stat-change.positive { color: #10b981; }
+        .stat-change.negative { color: #ef4444; }
+        
+        /* 图表模块区域 */
+        .charts-row-section { margin-bottom: 24px; }
+        .charts-row-container { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+        .chart-section { margin-bottom: 0; }
+        .chart-card { background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); }
+        .chart-header { padding: 16px 16px 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+        .chart-title { margin: 0; color: #2c3e50; font-size: 16px; font-weight: 700; }
+        .chart-controls { display: flex; gap: 8px; }
+        .select-input { padding: 10px 12px; border: 2px solid #e1e8ed; border-radius: 8px; font-size: 14px; }
+        
+        /* 响应式设计 */
+        @media (max-width: 768px) {
+            .charts-row-container { grid-template-columns: 1fr; gap: 12px; }
+        }
+        
+        /* 详细列表 */
+        .table-card { background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); overflow: hidden; }
+        .table-header { padding: 16px; border-bottom: 1px solid #e1e8ed; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+        .table-title { margin: 0; color: #2c3e50; font-size: 16px; font-weight: 700; }
+        .table-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .detail-time-filter { display: flex; align-items: center; gap: 8px; }
+        .search-input { padding: 10px 12px; border: 2px solid #e1e8ed; border-radius: 8px; font-size: 14px; min-width: 220px; }
+        .data-table { width: 100%; border-collapse: collapse; }
+        .data-table th, .data-table td { padding: 12px; text-align: left; border-bottom: 1px solid #e1e8ed; }
+        .data-table th { background: #f8f9fa; font-weight: 600; color: #000; }
+        .table-pagination { padding: 12px 16px; border-top: 1px solid #e1e8ed; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+        .pagination-info { color: #64748b; font-size: 0.9rem; }
+        .pagination-controls { display: flex; align-items: center; gap: 6px; }
+        .page-numbers button { padding: 8px 12px; border: 2px solid #e1e8ed; border-radius: 8px; background: #fff; cursor: pointer; }
+        
+        /* 产品详情底部面板 */
+        .product-detail-section { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 2px solid #e1e8ed; box-shadow: 0 -6px 20px rgba(0,0,0,0.1); max-height: 50vh; overflow-y: auto; }
+        .detail-container { max-width: 1200px; margin: 0 auto; padding: 16px; }
+        .detail-header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #e1e8ed; }
+        .close-detail-btn { background: transparent; border: none; font-size: 22px; color: #64748b; cursor: pointer; }
+        .detail-content .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+        .detail-content .detail-item { background: #f8f9fa; padding: 10px; border-radius: 8px; display: flex; justify-content: space-between; }
+        .detail-content .status.price-break { color: #ef4444; font-weight: 700; }
+        
+        /* 通用模态框 */
+        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; }
+        .modal.show { display: flex; align-items: center; justify-content: center; }
+        .modal-content { background: #fff; border-radius: 12px; width: 90%; max-width: 640px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); overflow: hidden; }
+        .modal-header { padding: 16px; border-bottom: 1px solid #e1e8ed; display: flex; justify-content: space-between; align-items: center; }
+        .modal-title { margin: 0; font-size: 18px; color: #2c3e50; }
+        .modal-close { background: transparent; border: none; font-size: 22px; color: #64748b; cursor: pointer; }
+        .modal-body { padding: 16px; }
+        
+        /* 上传区域 */
+        .upload-area { border: 2px dashed #e1e8ed; border-radius: 12px; padding: 32px; text-align: center; transition: all 0.3s ease; background: #f8f9fa; }
+        .upload-area:hover { border-color: #3498db; background: #eef6ff; }
+        .upload-icon { width: 36px; height: 36px; color: #64748b; margin-bottom: 8px; }
+        .progress-bar { width: 100%; height: 8px; background: #eef2f7; border-radius: 4px; overflow: hidden; }
+        .progress-fill { height: 100%; background: #3498db; width: 0%; transition: width 0.3s ease; }
+        
+        /* 小屏优化 */
+        @media (max-width: 768px) {
+            .header-content { padding: 12px 16px; flex-direction: column; gap: 10px; }
+            .table-header { flex-direction: column; align-items: stretch; }
+            .search-input { min-width: 0; width: 100%; }
+            .charts-grid { grid-template-columns: repeat(3, minmax(320px, 1fr)); }
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- 头部导航 -->
+        <header class="dashboard-header">
+            <div class="header-content">
+                <h1 class="dashboard-title">
+                    <svg class="title-icon" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>
+                    </svg>
+                    产品破价数据看板
+                </h1>
+                <div class="header-actions">
+                    <button class="btn btn-secondary btn-sm" id="refreshBtn">
+                        <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"/>
+                        </svg>
+                        刷新数据
+                    </button>
+                    <button class="btn btn-primary btn-sm" id="uploadBtn">
+                        <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M5,20h14v-2H5v2zM19,9h-4V3H9v6H5l7,7l7-7z"/>
+                        </svg>
+                        上传数据源
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 主要内容区域 -->
+        <main class="dashboard-main">
+            <!-- 时间筛选控件 -->
+            <section class="time-filter-section">
+                <div class="time-filter-container">
+                    <div class="filter-group">
+                        <label for="startDate">开始日期：</label>
+                        <input type="date" id="startDate" class="date-input">
+                    </div>
+                    <div class="filter-group">
+                        <label for="endDate">结束日期：</label>
+                        <input type="date" id="endDate" class="date-input">
+                    </div>
+                    <button id="filterBtn" class="filter-btn">筛选</button>
+                    <button id="todayBtn" class="today-btn">今日数据</button>
+                </div>
+            </section>
+
+            <!-- 产品破价汇总 -->
+            <section class="product-summary-section">
+                <div class="summary-header">
+                    <h2>产品破价汇总</h2>
+                    <span id="summaryDate" class="summary-date"></span>
+                </div>
+                <div class="summary-table-container">
+                    <table class="summary-table" id="summaryTable">
+                        <thead>
+                            <tr>
+                                <th>日期</th>
+                                <th>产品69码</th>
+                                <th>产品名称</th>
+                                <th>品牌</th>
+                                <th>零售商</th>
+                                <th>渠道</th>
+                                <th>是否破价</th>
+                            </tr>
+                        </thead>
+                        <tbody id="summaryTableBody">
+                            <!-- 产品破价汇总数据将通过JavaScript动态填充 -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- 统计卡片区域 -->
+            <section class="stats-section">
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-icon">⚠️</div>
+                        <div class="stat-content">
+                            <div class="stat-value" id="totalLoss">0</div>
+                            <div class="stat-label">破价产品数</div>
+                            <div class="stat-change negative" id="lossChange">+0%</div>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon">🏪</div>
+                        <div class="stat-content">
+                            <div class="stat-value" id="totalSuppliers">0</div>
+                            <div class="stat-label">零售商数量</div>
+                            <div class="stat-change positive" id="supplierChange">+0%</div>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon">📱</div>
+                        <div class="stat-content">
+                            <div class="stat-value" id="totalChannels">0</div>
+                            <div class="stat-label">渠道数量</div>
+                            <div class="stat-change positive" id="channelChange">+0%</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 图表模块区域 -->
+            <section class="charts-row-section">
+                <div class="charts-row-container">
+                    <!-- 破价商品分析模块 -->
+                    <div class="chart-section">
+                        <div class="chart-card">
+                            <div class="chart-header">
+                                <h3 class="chart-title">破价商品分析</h3>
+                                <p>通过时间轴体现破价产品的走势</p>
+                                <div class="chart-controls">
+                                    <select id="trendPeriod" class="select-input">
+                                        <option value="7">近7天</option>
+                                        <option value="30" selected>近30天</option>
+                                        <option value="90">近90天</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="priceBreakTrendChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 渠道分析模块 -->
+                    <div class="chart-section">
+                        <div class="chart-card">
+                            <div class="chart-header">
+                                <h3 class="chart-title">渠道分析</h3>
+                                <p>柱状图对比展示渠道的破价产品数</p>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="channelAnalysisChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 破价产品排行展示模块 -->
+                    <div class="chart-section">
+                        <div class="chart-card">
+                            <div class="chart-header">
+                                <h3 class="chart-title">破价产品排行展示</h3>
+                                <p>按破价次数展示产品排行榜</p>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="productRankingChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 数据表格区域 -->
+            <section class="table-section">
+                <div class="table-card">
+                    <div class="table-header">
+                        <h3 class="table-title">破价产品详细列表</h3>
+                        <div class="table-controls">
+                            <!-- 独立的时间筛选控件 -->
+                            <div class="detail-time-filter">
+                                <label for="detailStartDate">开始日期：</label>
+                                <input type="date" id="detailStartDate" class="date-input">
+                                <label for="detailEndDate">结束日期：</label>
+                                <input type="date" id="detailEndDate" class="date-input">
+                                <button id="detailFilterBtn" class="filter-btn">筛选</button>
+                                <button id="detailTodayBtn" class="today-btn">今日数据</button>
+                            </div>
+                            <input type="text" id="searchInput" class="search-input" placeholder="搜索产品名称、供应商...">
+                            <button class="btn btn-outline btn-sm" id="exportBtn">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor">
+                                    <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z"/>
+                                </svg>
+                                导出数据
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-container">
+                        <table id="dataTable" class="data-table">
+                            <thead>
+                            <tr>
+                                <th>日期</th>
+                                <th>产品69码</th>
+                                <th>产品名称</th>
+                                <th>品牌</th>
+                                <th>规格</th>
+                                <th>零售商</th>
+                                <th>渠道</th>
+                                <th>省份</th>
+                                <th>城市</th>
+                                <th>是否新品</th>
+                                <th>是否有效</th>
+                                <th>到店内码</th>
+                                <th>渠道指导价</th>
+                                <th>到手价</th>
+                                <th>是否破价</th>
+                                <th>监测手段</th>
+                            </tr>
+                        </thead>
+                            <tbody id="tableBody">
+                                <!-- 数据将通过JavaScript动态填充 -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="table-pagination">
+                        <div class="pagination-info">
+                            显示 <span id="pageInfo">0-0 of 0</span> 条记录
+                        </div>
+                        <div class="pagination-controls">
+                            <button class="btn btn-outline btn-sm" id="prevPage" disabled>上一页</button>
+                            <span class="page-numbers" id="pageNumbers"></span>
+                            <button class="btn btn-outline btn-sm" id="nextPage" disabled>下一页</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- 产品破价详情展示区域 -->
+        <section class="product-detail-section" id="productDetailSection" style="display: none;">
+            <div class="detail-container">
+                <div class="detail-header">
+                    <h3>产品破价详情</h3>
+                    <button class="close-detail-btn" id="closeDetailBtn">&times;</button>
+                </div>
+                <div class="detail-content" id="productDetailContent">
+                    <!-- 产品详情内容将通过JavaScript动态填充 -->
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- 产品详情弹窗 -->
+    <div id="productModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title">产品详情</h3>
+                <button class="modal-close" onclick="closeProductModal()">&times;</button>
+            </div>
+            <div id="productDetail" class="product-detail">
+                <!-- 产品详情内容将通过JavaScript动态填充 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 文件上传模态框 -->
+    <div id="uploadModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>上传Excel文件</h3>
+                <button class="modal-close" id="closeModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="upload-area" id="uploadArea">
+                    <svg class="upload-icon" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z"/>
+                    </svg>
+                    <p>请上传破价产品清单Excel文件</p>
+                    <input type="file" id="fileInput" accept=".xlsx,.xls" style="display: none;">
+                    <button class="btn btn-primary" id="selectFileBtn">选择Excel文件</button>
+                </div>
+                <div class="upload-progress" id="uploadProgress" style="display: none;">
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progressFill"></div>
+                    </div>
+                    <p id="progressText">正在处理Excel文件...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 加载脚本 -->
+    <script src="script.js"></script>
+</body>
+</html>
